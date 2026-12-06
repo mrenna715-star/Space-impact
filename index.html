@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07111a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Space Impact">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Space Impact</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080e18;color:#d7f7d0;font-family:monospace;touch-action:none}
+body{display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 10px env(safe-area-inset-bottom)}
+.app{width:min(100%,520px);display:flex;flex-direction:column;gap:8px}
+h1{font-size:15px;letter-spacing:4px;text-align:center;margin:0;color:#b9d6c1}
+.screen{border:6px solid #53656a;border-radius:9px;background:#07111a;overflow:hidden}
+canvas{display:block;width:100%;height:auto;aspect-ratio:4/3;image-rendering:pixelated;touch-action:none}
+.hud{display:flex;justify-content:space-between;font-size:12px;padding:2px 3px}
+.help{text-align:center;font-size:11px;line-height:1.35;color:#aab8b1;margin:0}
+.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button{min-height:54px;border:2px solid #71838a;border-radius:12px;background:linear-gradient(#46565d,#26343b);color:#efffe8;font:bold 14px monospace;touch-action:none}
+button:active{background:#647b77;transform:translateY(1px)}
+.fire{grid-column:span 2;background:linear-gradient(#8b473d,#572d2c)}
+.start{background:linear-gradient(#486c50,#263e30)}
+</style>
+</head>
+<body>
+<main class="app">
+<h1>SPACE IMPACT</h1>
+<div class="screen"><canvas id="game" width="320" height="240"></canvas></div>
+<div class="hud"><span id="score">SCORE 00000</span><span id="lives">♥ ♥ ♥</span><span id="level">LEVEL 01</span></div>
+<p class="help">Trascina il dito sullo schermo per muovere la navicella.<br>Usa FUOCO per sparare. Premi START per iniziare.</p>
+<div class="controls">
+<button id="left">◀</button><button id="up">▲</button><button id="right">▶</button>
+<button id="down">▼</button><button class="fire" id="fire">✦ FUOCO ✦</button><button class="start" id="start">START</button>
+</div>
+</main>
+<script>
+(()=> {
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=320,H=240; let keys={},bullets=[],enemies=[],particles=[],stars=[];
+let score=0,lives=3,frame=0,running=false,gameOver=false,level=1;
+const ship={x:38,y:114,inv:0};
+const $=id=>document.getElementById(id);
+for(let i=0;i<65;i++)stars.push({x:Math.random()*W,y:Math.random()*H,s:Math.random()<.8?1:2,v:.4+Math.random()*1.3});
+function hud(){$('score').textContent='SCORE '+String(score).padStart(5,'0');$('lives').textContent='♥ '.repeat(lives).trim();$('level').textContent='LEVEL '+String(level).padStart(2,'0')}
+function reset(){score=0;lives=3;level=1;bullets=[];enemies=[];particles=[];ship.x=38;ship.y=114;ship.inv=0;frame=0;gameOver=false;hud()}
+function toggle(){if(gameOver)reset();running=!running}
+$('start').addEventListener('click',toggle);
+const bindings={left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',fire:' '};
+Object.keys(bindings).forEach(id=>{
+ const b=$(id),key=bindings[id];
+ b.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;b.setPointerCapture(e.pointerId)});
+ ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,e=>{keys[key]=false}));
+});
+window.addEventListener('keydown',e=>{if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();keys[e.key]=true;if(e.key==='Enter')toggle()});
+window.addEventListener('keyup',e=>keys[e.key]=false);
+function moveFromTouch(e){const r=canvas.getBoundingClientRect();ship.x=Math.max(4,Math.min(90,(e.clientX-r.left)/r.width*W-8));ship.y=Math.max(4,Math.min(H-18,(e.clientY-r.top)/r.height*H-6))}
+let dragging=false;
+canvas.addEventListener('pointerdown',e=>{dragging=true;canvas.setPointerCapture(e.pointerId);moveFromTouch(e)});
+canvas.addEventListener('pointermove',e=>{if(dragging)moveFromTouch(e)});
+canvas.addEventListener('pointerup',()=>dragging=false);
+canvas.addEventListener('pointercancel',()=>dragging=false);
+function overlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function burst(x,y,color='#ffd17c'){for(let i=0;i<9;i++)particles.push({x,y,vx:(Math.random()-.5)*3,vy:(Math.random()-.5)*3,t:18,color})}
+function spawn(){let fast=Math.random()<.25;enemies.push({x:W+8,y:12+Math.random()*(H-32),w:14,h:12,hp:fast?2:1,fast,phase:Math.random()*6})}
+function update(){
+ frame++;stars.forEach(s=>{s.x-=s.v;if(s.x<0){s.x=W;s.y=Math.random()*H}});
+ if(!running||gameOver)return;
+ if(keys.ArrowUp||keys.w||keys.W)ship.y-=2.2;if(keys.ArrowDown||keys.s||keys.S)ship.y+=2.2;
+ if(keys.ArrowLeft||keys.a||keys.A)ship.x-=2;if(keys.ArrowRight||keys.d||keys.D)ship.x+=2;
+ ship.x=Math.max(4,Math.min(90,ship.x));ship.y=Math.max(4,Math.min(H-18,ship.y));
+ if(ship.inv>0)ship.inv--;
+ if(keys[' ']&&frame%10===0)bullets.push({x:ship.x+18,y:ship.y+6,w:6,h:2});
+ if(frame%Math.max(28,66-level*3)===0)spawn();
+ bullets.forEach(b=>b.x+=4.5);bullets=bullets.filter(b=>b.x<W);
+ for(let i=enemies.length-1;i>=0;i--){
+  const e=enemies[i];e.x-=e.fast?2.1:1.35;e.y+=Math.sin(frame/18+e.phase)*.45;
+  let struck=false;
+  for(let j=bullets.length-1;j>=0;j--)if(overlap(e,bullets[j])){bullets.splice(j,1);e.hp--;struck=true;break}
+  if(struck&&e.hp<=0){burst(e.x+7,e.y+6);enemies.splice(i,1);score+=e.fast?30:10;if(score>0&&score%200===0)level=Math.min(9,level+1);hud();continue}
+  if(e.x< -20){enemies.splice(i,1);continue}
+  if(ship.inv===0&&overlap({x:ship.x,y:ship.y,w:18,h:12},e)){enemies.splice(i,1);burst(ship.x+8,ship.y+6,'#a9ffbd');lives--;ship.inv=90;hud();if(lives<=0){gameOver=true;running=false}}
+ }
+ particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.t--});particles=particles.filter(p=>p.t>0);
+}
+function drawShip(){
+ ctx.fillStyle=ship.inv>0&&frame%6<3?'#fff':'#a9ffbd';
+ ctx.fillRect(ship.x,ship.y+4,11,4);ctx.fillRect(ship.x+4,ship.y+1,8,10);ctx.fillRect(ship.x+10,ship.y+3,7,6);ctx.fillRect(ship.x+16,ship.y+5,3,2);
+ ctx.fillStyle='#55b8a0';ctx.fillRect(ship.x+5,ship.y+4,4,3);ctx.fillStyle='#ffcf70';ctx.fillRect(ship.x-3,ship.y+5,3,2);
+}
+function draw(){
+ ctx.fillStyle='#07111a';ctx.fillRect(0,0,W,H);
+ stars.forEach(s=>{ctx.fillStyle=s.s===2?'#9ac7b0':'#456d72';ctx.fillRect(s.x,s.y,s.s,s.s)});
+ bullets.forEach(b=>{ctx.fillStyle='#fff3a6';ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#ff9f63';ctx.fillRect(b.x-2,b.y,b.w,1)});
+ enemies.forEach(e=>{ctx.fillStyle=e.fast?'#ff8b76':'#d18cff';ctx.fillRect(e.x+3,e.y,7,3);ctx.fillRect(e.x,e.y+3,14,6);ctx.fillRect(e.x+3,e.y+9,3,3);ctx.fillRect(e.x+10,e.y+9,3,3);ctx.fillStyle='#fff0a8';ctx.fillRect(e.x+4,e.y+4,2,2);ctx.fillRect(e.x+9,e.y+4,2,2)});
+ particles.forEach(p=>{ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,2,2)});
+ if(lives>0)drawShip();
+ ctx.textAlign='center';
+ if(!running&&!gameOver){ctx.fillStyle='#d5f7c5';ctx.font='bold 14px monospace';ctx.fillText('SPACE IMPACT',W/2,90);ctx.font='9px monospace';ctx.fillText('PREMI START',W/2,112);ctx.fillText('DIFENDI LA GALASSIA',W/2,145)}
+ if(gameOver){ctx.fillStyle='#ff9c86';ctx.font='bold 18px monospace';ctx.fillText('GAME OVER',W/2,105);ctx.fillStyle='#d5f7c5';ctx.font='10px monospace';ctx.fillText('PUNTEGGIO: '+score,W/2,126);ctx.fillText('PREMI START PER RIPROVARE',W/2,147)}
+ ctx.textAlign='left';
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+hud();draw();loop();
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();
+</script>
+</body></html>
